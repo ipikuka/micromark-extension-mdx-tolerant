@@ -116,16 +116,18 @@ The extension handles exactly two groups of input, and nothing else.
 
 Only the `<` run is in the token, what follows is parsed as usual. A line starting with such a sequence is a paragraph, and it does not interrupt the paragraph before it, so `x\n<< y` is one paragraph.
 
-**2. Unclosed, lowercase void tags**, `<br>` and `<hr>`, turned into the same elements MDX makes for `<br />` and `<hr />`:
+**2. Unclosed, lowercase void tags**, `<br>` and `<hr>`, read as if they were self-closing:
 
-| Input | Result |
+| Input | Same as |
 | --- | --- |
-| `<br>`, `<br  >` | `br` element |
-| `<hr>`, `<hr\t>` | `hr` element |
-| alone on its line | flow element |
-| with more on its line, `a<br>b`, `<br> <br>` | text element |
+| `<br>`, `<br >` | `<br />` |
+| `<hr>`, `<hr >` | `<hr />` |
+| `a<br>b` | `a<br />b` |
+| `a <br> <hr> b` | `a <br /> <hr /> b` |
 
-Spaces or tabs are allowed between the name and `>`, nothing else.
+Spaces or tabs are allowed between the name and `>`, nothing else. The result is exactly what MDX makes for `<br />` and `<hr />`, so the next plugins and the components can not tell them apart.
+
+There is one difference, for more tags alone on a line: `<br> <br>` is a paragraph with two text elements, while MDX makes two flow elements of `<br /> <br />`. With `@mdx-js/mdx` there is no difference, since it turns a paragraph that has only JSX and whitespace into flow elements before the remark plugins run.
 
 ### Left to MDX
 
@@ -150,6 +152,8 @@ The extension creates these tokens, registered in the `TokenTypeMap` of `microma
     — a `<br>` or `<hr>` with more on its line
 *   `mdxTolerantVoidFlow`
     — a `<br>` or `<hr>` alone on its line, with its trailing spaces
+
+[`mdast-util-mdx-tolerant`][mdast-util-mdx-tolerant] turns `mdxTolerantVoidText` into an `mdxJsxTextElement` and `mdxTolerantVoidFlow` into an `mdxJsxFlowElement`, the nodes MDX makes for `<br />` and `<hr />`.
 
 ## Notes
 
