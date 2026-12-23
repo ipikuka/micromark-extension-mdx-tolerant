@@ -129,7 +129,14 @@ Only the `<` run is in the token, what follows is parsed as usual. A line starti
 
 Spaces or tabs are allowed between the name and `>`, nothing else. The result is exactly what MDX makes for `<br />` and `<hr />`, so the next plugins and the components can not tell them apart. A line of tags is read as MDX reads it too: like `<br /> <hr />`, the line `<br> <hr>` ends the paragraph before it, and with text on it, `<br> text`, it is a paragraph.
 
-One case is still left to MDX: in a line that starts with real JSX, MDX reads every tag up to the end of the line, so `<Comp /> <br>` is an error as before. Write `<Comp /> <br />` there, or put `<br>` on its own line.
+One case is left to MDX: a line that has only JSX tags on it, like `<Comp /> <br>`. MDX reads all of its tags, so `<br>` there is an open tag without its closing tag. Write `<br />` in such a line, or put `<br>` on its own line. With any text on the line, it is a paragraph and `<br>` is fine:
+
+| Input | Result |
+| --- | --- |
+| `<Comp /> <br>` | error, only tags on the line |
+| `<Comp /> <br> text` | a paragraph, fine |
+| `<b>bold</b> <br>` | a paragraph, fine (`bold` is text) |
+| `<Comp />` and `<br>` on the next line | fine |
 
 ### Left to MDX
 

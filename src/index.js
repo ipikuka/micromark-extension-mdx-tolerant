@@ -48,8 +48,10 @@
  *    is flow, as `<br /> <hr />` is, and it interrupts a paragraph as well.
  *    With text on it, `<br> text`, the line is a paragraph, as in MDX.
  *
- *    A line that starts with real JSX is mdx-jsx's to read up to its end, so
- *    a void tag after it, `<Comp /> <br>`, is still taken as an open tag.
+ *    A line that has only JSX tags on it and starts with real JSX is
+ *    mdx-jsx's to read, so a void tag in it, `<Comp /> <br>`, is still taken
+ *    as an open tag. With any text on the line, `<Comp /> <br> text` or
+ *    `<b>bold</b> <br>`, it is a paragraph and the text constructs handle it.
  *
  * Left to MDX on purpose (it either handles them or reports a clear error):
  *
