@@ -13,6 +13,8 @@ const TYPES = new Set([
   "mdxTolerantVoidFlow",
   "mdxJsxFlowTag",
   "mdxJsxTextTag",
+  "htmlFlow",
+  "htmlText",
 ]);
 
 /**
@@ -252,12 +254,25 @@ test("what is left to MDX", async function (t) {
 });
 
 test("without MDX", async function (t) {
-  await t.test("should parse `<` as markdown does", function () {
-    assert.deepEqual(tokens("a << b", [mdxTolerant()]), [
-      ["paragraph", "a << b"],
-      ["mdxTolerantLiteral", "<<"],
+  await t.test("should do nothing, markdown parses `<` as usual", function () {
+    for (const value of [
+      "a << b",
+      "a <= b",
+      "x\n<< y",
+      "<br>",
+      "<hr  >",
+      "line<br>next",
+      "<x>",
+    ]) {
+      assert.deepEqual(tokens(value, [mdxTolerant()]), tokens(value, []), value);
+    }
+  });
+
+  await t.test("should keep `<br>` and `<hr>` as HTML", function () {
+    assert.deepEqual(tokens("<br>", [mdxTolerant()]), [["htmlFlow", "<br>"]]);
+    assert.deepEqual(tokens("line<br>next", [mdxTolerant()]), [
+      ["paragraph", "line<br>next"],
+      ["htmlText", "<br>"],
     ]);
-    assert.deepEqual(tokens("<x>", [mdxTolerant()]), []);
-    assert.deepEqual(tokens("<br>", [mdxTolerant()]), [["mdxTolerantVoidFlow", "<br>"]]);
   });
 });

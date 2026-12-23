@@ -1,5 +1,5 @@
 /**
- * @import {Code, Construct, Effects, Extension, State} from "micromark-util-types"
+ * @import {Code, Construct, Effects, Extension, State, TokenizeContext} from "micromark-util-types"
  */
 
 /**
@@ -67,6 +67,9 @@
  * mdx-jsx's construct is disabled by name and wrapped (see `jsxFlow`): a
  * construct that declines lets the next one run, but mdx-jsx crashes on these
  * inputs instead of declining.
+ *
+ * Without the MDX extension (plain markdown) it does nothing: every construct
+ * declines, so markdown parses `<` as usual (`<br>` stays HTML).
  */
 
 const LESS_THAN = 60; // <
@@ -101,6 +104,27 @@ const isSpace = (code) => code === -2 || code === -1 || code === 32;
 const isLineEndingOrEof = (code) => code === null || code < -2;
 
 /**
+ * mdx-jsx's own flow construct, disabled by name in the extension below and
+ * wrapped in `jsxFlow`.
+ */
+const JSX_FLOW = "mdxJsxFlowTag";
+
+/**
+ * Find mdx-jsx's flow construct among the constructs of the parser. It is
+ * there whenever the MDX extension is used (disabled by name, but still in the
+ * list); without it, in plain markdown, the constructs here decline.
+ *
+ * @param {TokenizeContext} context
+ * @returns {Construct | undefined}
+ */
+function findJsxFlow(context) {
+  // always defined, this extension registers `flow[60]` itself
+  return [context.parser.constructs.flow[LESS_THAN]]
+    .flat()
+    .find((construct) => construct?.name === JSX_FLOW);
+}
+
+/**
  * Group 1, in text: `<<` (or longer), `<=`, `<-`, `<` + digit.
  *
  * @type {Construct}
@@ -108,6 +132,8 @@ const isLineEndingOrEof = (code) => code === null || code < -2;
 const literalText = {
   name: "mdxTolerantLiteral",
   tokenize(effects, ok, nok) {
+    if (!findJsxFlow(this)) return nok;
+
     return start;
 
     /**
@@ -306,6 +332,8 @@ function tokenizeVoid(effects, ok, nok, type) {
 const voidText = {
   name: "mdxTolerantVoidText",
   tokenize(effects, ok, nok) {
+    if (!findJsxFlow(this)) return nok;
+
     return tokenizeVoid(effects, ok, nok, "mdxTolerantVoidText");
   },
 };
@@ -314,27 +342,26 @@ const voidText = {
 const voidFlow = {
   name: "mdxTolerantVoidFlow",
   tokenize(effects, ok, nok) {
+    if (!findJsxFlow(this)) return nok;
+
     return tokenizeVoid(effects, ok, nok, "mdxTolerantVoidFlow");
   },
 };
 
 /**
- * mdx-jsx's own flow construct, disabled by name below and wrapped here.
+ * mdx-jsx's own flow construct, wrapped.
  *
  * It declines (so the line becomes a paragraph, or continues one, and the text
  * constructs above handle it) when the line starts with a group 1 sequence or
  * a group 2 tag. Otherwise it is mdx-jsx's construct, unchanged.
+ *
+ * @type {Construct}
  */
-const JSX_FLOW = "mdxJsxFlowTag";
-
-/** @type {Construct} */
 const jsxFlow = {
   name: "mdxTolerantJsxFlow",
   concrete: true,
   tokenize(effects, ok, nok) {
-    // always defined, this extension registers `flow[60]` itself
-    const constructs = [this.parser.constructs.flow[LESS_THAN]].flat();
-    const original = constructs.find((construct) => construct?.name === JSX_FLOW);
+    const original = findJsxFlow(this);
 
     // without the MDX extension (plain markdown) there is no JSX to wrap
     if (!original) return nok;

@@ -159,6 +159,8 @@ The extension creates these tokens, registered in the `TokenTypeMap` of `microma
 
 The extension changes how micromark reads `<` at the start of a line in MDX: the flow construct of `micromark-extension-mdx-jsx` (`mdxJsxFlowTag`) is disabled by name and wrapped. The wrapper declines for the two groups above, so the line is parsed as a paragraph, and runs the original construct otherwise, unchanged.
 
+Without the MDX extension, in plain markdown, the extension does nothing: markdown parses `<` as usual, and `<br>` and `<hr>` stay HTML.
+
 The typography, like `«` for `<<` or `≤` for `<=`, is not done here. It is a matter of plugins working on text nodes.
 
 ## Types
