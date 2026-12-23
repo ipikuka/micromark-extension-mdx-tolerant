@@ -33,16 +33,23 @@
  * 2. Unclosed, lowercase void tags, `<br>` and `<hr>`, turned into the same
  *    self-closing JSX elements MDX makes for `<br />` and `<hr />`:
  *
- *    | Input                  | Result                              |
- *    | ---------------------- | ----------------------------------- |
- *    | `<br>`, `<br  >`       | `br` element                        |
- *    | `<hr>`, `<hr\t>`       | `hr` element                        |
- *    | alone on its line      | flow token (`mdxTolerantVoidFlow`)  |
- *    | with more on its line  | text token (`mdxTolerantVoidText`)  |
+ *    | Input                        | Result                              |
+ *    | ---------------------------- | ----------------------------------- |
+ *    | `<br>`, `<br  >`             | `br` element                        |
+ *    | `<hr>`, `<hr\t>`             | `hr` element                        |
+ *    | a line of tags (see below)   | flow token (`mdxTolerantVoidFlow`)  |
+ *    | with text on its line        | text token (`mdxTolerantVoidText`)  |
  *
  *    Spaces or tabs are allowed between the name and `>`, nothing else.
- *    A line starting with such a tag is never given to mdx-jsx, so
- *    `<br> <br>` works too (mdx-jsx would take `<br>` as an open tag).
+ *
+ *    A line is read as mdx-jsx reads a line of JSX: a tag, spaces, then the
+ *    end of the line, another tag or an expression, and so on. So a line that
+ *    starts with a void tag, like `<br> <hr>`, `<br> <Comp />` or `<br> {1}`,
+ *    is flow, as `<br /> <hr />` is, and it interrupts a paragraph as well.
+ *    With text on it, `<br> text`, the line is a paragraph, as in MDX.
+ *
+ *    A line that starts with real JSX is mdx-jsx's to read up to its end, so
+ *    a void tag after it, `<Comp /> <br>`, is still taken as an open tag.
  *
  * Left to MDX on purpose (it either handles them or reports a clear error):
  *
@@ -73,6 +80,7 @@
  */
 
 const LESS_THAN = 60; // <
+const LEFT_BRACE = 123; // {
 const GREATER_THAN = 62; // >
 const EQUALS = 61; // =
 const DASH = 45; // -
@@ -110,6 +118,25 @@ const isLineEndingOrEof = (code) => code === null || code < -2;
 const JSX_FLOW = "mdxJsxFlowTag";
 
 /**
+ * The flow construct of `micromark-extension-mdx-expression`, at `{`.
+ */
+const EXPRESSION_FLOW = "mdxFlowExpression";
+
+/**
+ * Find a flow construct of the parser by its name.
+ *
+ * @param {TokenizeContext} context
+ * @param {number} code
+ * @param {string} name
+ * @returns {Construct | undefined}
+ */
+function findFlow(context, code, name) {
+  return [context.parser.constructs.flow[code]]
+    .flat()
+    .find((construct) => construct?.name === name);
+}
+
+/**
  * Find mdx-jsx's flow construct among the constructs of the parser. It is
  * there whenever the MDX extension is used (disabled by name, but still in the
  * list); without it, in plain markdown, the constructs here decline.
@@ -118,10 +145,7 @@ const JSX_FLOW = "mdxJsxFlowTag";
  * @returns {Construct | undefined}
  */
 function findJsxFlow(context) {
-  // always defined, this extension registers `flow[60]` itself
-  return [context.parser.constructs.flow[LESS_THAN]]
-    .flat()
-    .find((construct) => construct?.name === JSX_FLOW);
+  return findFlow(context, LESS_THAN, JSX_FLOW);
 }
 
 /**
@@ -230,8 +254,7 @@ const closingTagAhead = {
  * Group 2: `<br>` or `<hr>`, lowercase, unclosed, optional spaces before `>`,
  * not followed right away by a closing tag.
  *
- * In text it ends after `>`. In flow, only spaces may follow up to the end of
- * the line; otherwise it declines and the line is parsed as a paragraph.
+ * It ends after `>`; in flow, `voidFlow` reads the rest of the line.
  *
  * @param {Effects} effects
  * @param {State} ok
@@ -295,36 +318,13 @@ function tokenizeVoid(effects, ok, nok, type) {
     if (code !== GREATER_THAN) return nok(code);
 
     effects.consume(code);
-    return effects.check(closingTagAhead, nok, afterClose);
+    return effects.check(closingTagAhead, nok, done);
   }
 
   /** @type {State} */
-  function afterClose(code) {
-    if (type === "mdxTolerantVoidText") {
-      effects.exit(type);
-      return ok(code);
-    }
-
-    return trailing(code);
-  }
-
-  /**
-   * Flow only: spaces, then the end of the line.
-   *
-   * @type {State}
-   */
-  function trailing(code) {
-    if (isSpace(code)) {
-      effects.consume(code);
-      return trailing;
-    }
-
-    if (isLineEndingOrEof(code)) {
-      effects.exit(type);
-      return ok(code);
-    }
-
-    return nok(code);
+  function done(code) {
+    effects.exit(type);
+    return ok(code);
   }
 }
 
@@ -338,13 +338,73 @@ const voidText = {
   },
 };
 
-/** @type {Construct} */
+/**
+ * One void tag of a line, used by `voidFlow`.
+ *
+ * @type {Construct}
+ */
+const voidFlowTag = {
+  name: "mdxTolerantVoidFlowTag",
+  partial: true,
+  tokenize(effects, ok, nok) {
+    return tokenizeVoid(effects, ok, nok, "mdxTolerantVoidFlow");
+  },
+};
+
+/**
+ * A line that starts with a void tag, read as mdx-jsx reads a line of JSX:
+ * after each tag, spaces, then the end of the line, another tag (a void tag,
+ * or real JSX that is read by `jsxFlow` up to the end of the line) or an
+ * expression. Anything else declines, and the line is parsed as a paragraph.
+ *
+ * @type {Construct}
+ */
 const voidFlow = {
   name: "mdxTolerantVoidFlow",
   tokenize(effects, ok, nok) {
     if (!findJsxFlow(this)) return nok;
 
-    return tokenizeVoid(effects, ok, nok, "mdxTolerantVoidFlow");
+    const expression = findFlow(this, LEFT_BRACE, EXPRESSION_FLOW);
+
+    return effects.attempt(voidFlowTag, after, nok);
+
+    /**
+     * After a tag or an expression.
+     *
+     * @type {State}
+     */
+    function after(code) {
+      if (!isSpace(code)) return end(code);
+
+      effects.enter("whitespace");
+      return space(code);
+    }
+
+    /** @type {State} */
+    function space(code) {
+      if (isSpace(code)) {
+        effects.consume(code);
+        return space;
+      }
+
+      effects.exit("whitespace");
+      return end(code);
+    }
+
+    /** @type {State} */
+    function end(code) {
+      if (isLineEndingOrEof(code)) return ok(code);
+
+      if (code === LESS_THAN) {
+        return effects.attempt(voidFlowTag, after, effects.attempt(jsxFlow, ok, nok))(code);
+      }
+
+      if (code === LEFT_BRACE && expression) {
+        return effects.attempt(expression, end, nok)(code);
+      }
+
+      return nok(code);
+    }
   },
 };
 

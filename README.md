@@ -124,10 +124,12 @@ Only the `<` run is in the token, what follows is parsed as usual. A line starti
 | `<hr>`, `<hr >` | `<hr />` |
 | `a<br>b` | `a<br />b` |
 | `a <br> <hr> b` | `a <br /> <hr /> b` |
+| `<br> <hr>` | `<br /> <hr />` |
+| `<br> <Comp />`, `<br> {1}` | `<br /> <Comp />`, `<br /> {1}` |
 
-Spaces or tabs are allowed between the name and `>`, nothing else. The result is exactly what MDX makes for `<br />` and `<hr />`, so the next plugins and the components can not tell them apart.
+Spaces or tabs are allowed between the name and `>`, nothing else. The result is exactly what MDX makes for `<br />` and `<hr />`, so the next plugins and the components can not tell them apart. A line of tags is read as MDX reads it too: like `<br /> <hr />`, the line `<br> <hr>` ends the paragraph before it, and with text on it, `<br> text`, it is a paragraph.
 
-There is one difference, for more tags alone on a line: `<br> <br>` is a paragraph with two text elements, while MDX makes two flow elements of `<br /> <br />`. With `@mdx-js/mdx` there is no difference, since it turns a paragraph that has only JSX and whitespace into flow elements before the remark plugins run.
+One case is still left to MDX: in a line that starts with real JSX, MDX reads every tag up to the end of the line, so `<Comp /> <br>` is an error as before. Write `<Comp /> <br />` there, or put `<br>` on its own line.
 
 ### Left to MDX
 
@@ -149,15 +151,15 @@ The extension creates these tokens, registered in the `TokenTypeMap` of `microma
 *   `mdxTolerantLiteral`
     — the `<` run of a literal sequence, `<<`, or `<` of `<=`, `<-` and `<` + digit
 *   `mdxTolerantVoidText`
-    — a `<br>` or `<hr>` with more on its line
+    — a `<br>` or `<hr>` in a paragraph
 *   `mdxTolerantVoidFlow`
-    — a `<br>` or `<hr>` alone on its line, with its trailing spaces
+    — a `<br>` or `<hr>` in a line of tags, as MDX reads a line of JSX; the spaces between the tags are `whitespace` tokens
 
 [`mdast-util-mdx-tolerant`][mdast-util-mdx-tolerant] turns `mdxTolerantVoidText` into an `mdxJsxTextElement` and `mdxTolerantVoidFlow` into an `mdxJsxFlowElement`, the nodes MDX makes for `<br />` and `<hr />`.
 
 ## Notes
 
-The extension changes how micromark reads `<` at the start of a line in MDX: the flow construct of `micromark-extension-mdx-jsx` (`mdxJsxFlowTag`) is disabled by name and wrapped. The wrapper declines for the two groups above, so the line is parsed as a paragraph, and runs the original construct otherwise, unchanged.
+The extension changes how micromark reads `<` at the start of a line in MDX: the flow construct of `micromark-extension-mdx-jsx` (`mdxJsxFlowTag`) is disabled by name and wrapped. The wrapper declines for the two groups above, and runs the original construct otherwise, unchanged. A line that starts with `<br>` or `<hr>` is read by the extension itself, in the same way as the original construct reads a line: tags, spaces and expressions up to the end of the line, and real JSX in it is given to the original construct.
 
 Without the MDX extension, in plain markdown, the extension does nothing: markdown parses `<` as usual, and `<br>` and `<hr>` stay HTML.
 

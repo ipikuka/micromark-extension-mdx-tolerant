@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parse, postprocess, preprocess } from "micromark";
+import { mdxJsx } from "micromark-extension-mdx-jsx";
 import { mdxjs } from "micromark-extension-mdxjs";
 import { mdxTolerant } from "../src/index.js";
 
@@ -13,6 +14,8 @@ const TYPES = new Set([
   "mdxTolerantVoidFlow",
   "mdxJsxFlowTag",
   "mdxJsxTextTag",
+  "mdxFlowExpression",
+  "mdxTextExpression",
   "htmlFlow",
   "htmlText",
 ]);
@@ -113,14 +116,14 @@ test("unclosed lowercase `<br>` and `<hr>`", async function (t) {
     assert.deepEqual(tokens("<br>"), [["mdxTolerantVoidFlow", "<br>"]]);
     assert.deepEqual(tokens("<br  >"), [["mdxTolerantVoidFlow", "<br  >"]]);
     assert.deepEqual(tokens("<hr>"), [["mdxTolerantVoidFlow", "<hr>"]]);
-    assert.deepEqual(tokens("<hr\t>  "), [["mdxTolerantVoidFlow", "<hr\t>  "]]);
+    assert.deepEqual(tokens("<hr\t>  "), [["mdxTolerantVoidFlow", "<hr\t>"]]);
     assert.deepEqual(tokens("<br>\ntext"), [
       ["mdxTolerantVoidFlow", "<br>"],
       ["paragraph", "text"],
     ]);
   });
 
-  await t.test("should tokenize a tag with more on its line as text", function () {
+  await t.test("should tokenize a tag with text on its line as text", function () {
     assert.deepEqual(tokens("line<br>next"), [
       ["paragraph", "line<br>next"],
       ["mdxTolerantVoidText", "<br>"],
@@ -135,25 +138,86 @@ test("unclosed lowercase `<br>` and `<hr>`", async function (t) {
     ]);
   });
 
-  await t.test("should tokenize more tags on a line", function () {
+  await t.test("should tokenize a line of tags as flow, as mdx-jsx does", function () {
     assert.deepEqual(tokens("<br> <br>"), [
-      ["paragraph", "<br> <br>"],
-      ["mdxTolerantVoidText", "<br>"],
-      ["mdxTolerantVoidText", "<br>"],
+      ["mdxTolerantVoidFlow", "<br>"],
+      ["mdxTolerantVoidFlow", "<br>"],
     ]);
-    assert.deepEqual(tokens("<br><hr>"), [
-      ["paragraph", "<br><hr>"],
+    assert.deepEqual(tokens("<br><hr>\t"), [
+      ["mdxTolerantVoidFlow", "<br>"],
+      ["mdxTolerantVoidFlow", "<hr>"],
+    ]);
+    assert.deepEqual(tokens("<br> <Comp />"), [
+      ["mdxTolerantVoidFlow", "<br>"],
+      ["mdxJsxFlowTag", "<Comp />"],
+    ]);
+    assert.deepEqual(tokens("<br> {1}"), [
+      ["mdxTolerantVoidFlow", "<br>"],
+      ["mdxFlowExpression", "{1}"],
+    ]);
+  });
+
+  await t.test("should interrupt a paragraph with a line of tags", function () {
+    assert.deepEqual(tokens("x  \n  <br>   <hr>  "), [
+      ["paragraph", "x  "],
+      ["mdxTolerantVoidFlow", "<br>"],
+      ["mdxTolerantVoidFlow", "<hr>"],
+    ]);
+  });
+
+  await t.test("should tokenize a line of tags with text on it as text", function () {
+    assert.deepEqual(tokens("<br> <hr> text"), [
+      ["paragraph", "<br> <hr> text"],
       ["mdxTolerantVoidText", "<br>"],
       ["mdxTolerantVoidText", "<hr>"],
     ]);
+    // text between the tags, as in MDX
     assert.deepEqual(tokens("<br> <Comp>x</Comp>"), [
       ["paragraph", "<br> <Comp>x</Comp>"],
       ["mdxTolerantVoidText", "<br>"],
       ["mdxJsxTextTag", "<Comp>"],
       ["mdxJsxTextTag", "</Comp>"],
     ]);
+    assert.deepEqual(tokens("<br> <<a"), [
+      ["paragraph", "<br> <<a"],
+      ["mdxTolerantVoidText", "<br>"],
+      ["mdxTolerantLiteral", "<<"],
+    ]);
   });
 
+  await t.test("should take `{` as text without the expression extension", function () {
+    assert.deepEqual(tokens("<br> {1}", [mdxJsx(), mdxTolerant()]), [
+      ["paragraph", "<br> {1}"],
+      ["mdxTolerantVoidText", "<br>"],
+    ]);
+  });
+
+  await t.test("should read a line as MDX reads it with the self-closing forms", function () {
+    const selfClosing = (/** @type {string} */ value) => value.replaceAll("<br  >", "<br />");
+    /** @param {Array<[string, string]>} list */
+    const asJsx = (list) =>
+      list.map(([type, value]) => [
+        type.replace("mdxTolerantVoid", "mdxJsx").replace(/(Flow|Text)$/, "$1Tag"),
+        selfClosing(value),
+      ]);
+
+    for (const value of [
+      "<br  >",
+      "x\n<br  >",
+      "x  \n  <br  >   <br  >  ",
+      "<br  ><br  >",
+      "<br  > <Comp />",
+      "<br  > {1}",
+      "<br  > {1} <br  >",
+      "<br  > <Comp>x</Comp>",
+      "<br  > text",
+      "x\n<br  > text",
+      "> a\n> <br  > <br  >",
+      "- a\n  <br  > <br  >",
+    ]) {
+      assert.deepEqual(asJsx(tokens(value)), tokens(selfClosing(value)), value);
+    }
+  });
   await t.test("should leave a tag with its closing tag right after it to MDX", function () {
     assert.deepEqual(tokens("<br></br>"), [
       ["mdxJsxFlowTag", "<br>"],
@@ -221,12 +285,20 @@ test("what is left to MDX", async function (t) {
   await t.test("should not run in code, expressions or blockquote markers", function () {
     assert.deepEqual(tokens("```js\ny << 2\n```"), []);
     assert.deepEqual(tokens("`x << 1`"), [["paragraph", "`x << 1`"]]);
-    assert.deepEqual(tokens("{1 <= 2}"), []);
+    assert.deepEqual(tokens("{1 <= 2}"), [["mdxFlowExpression", "{1 <= 2}"]]);
     assert.deepEqual(tokens(">> nested"), [["paragraph", "nested"]]);
   });
 
   await t.test("should keep the syntax errors of MDX", function () {
     assert.throws(() => tokens("a <b"), /Unexpected end of file in name/);
+  });
+
+  await t.test("should leave a line starting with real JSX to MDX", function () {
+    // mdx-jsx reads the line up to its end, so `<br>` is an open tag there
+    assert.deepEqual(tokens("<Comp /> <br>"), [
+      ["mdxJsxFlowTag", "<Comp />"],
+      ["mdxJsxFlowTag", "<br>"],
+    ]);
   });
 
   await t.test("should leave an unclosed uppercase tag to MDX, as an open tag", function () {
