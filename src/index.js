@@ -14,8 +14,9 @@
  * ================================
  *
  * Syntax extension for MDX only. MDX (micromark-extension-mdx-jsx) takes every
- * `<` as the start of JSX and crashes on what can never be JSX. This extension
- * handles exactly two groups of such input, and nothing else.
+ * `<` as the start of JSX and crashes on what can never be JSX, and it takes
+ * every `{` as the start of an expression. This extension handles exactly three
+ * groups of such input, and nothing else.
  *
  * 1. Literal `<` sequences, kept as plain text:
  *
@@ -53,6 +54,17 @@
  *    as an open tag. With any text on the line, `<Comp /> <br> text` or
  *    `<b>bold</b> <br>`, it is a paragraph and the text constructs handle it.
  *
+ * 3. A heading id, `{#id}`, kept as plain text:
+ *
+ *    | Input              | Example           | Result                 |
+ *    | ------------------ | ----------------- | ---------------------- |
+ *    | `{#` + id + `}`    | `## Usage {#use}` | text `## Usage {#use}` |
+ *
+ *    A `#` can not start an expression in JavaScript, so `{#id}` is always an
+ *    error in MDX. The id has no spaces and no braces, and does not start with
+ *    `!`. It is not limited to headings: `{#id}` is text in a paragraph too, as
+ *    in markdown. Making it the id of the heading is up to other plugins.
+ *
  * Left to MDX on purpose (it either handles them or reports a clear error):
  *
  * - self-closing forms, `<br/>`, `<br />`, `<hr />`: valid JSX already, and
@@ -65,9 +77,11 @@
  *   further away would need a full, JSX-aware parse;
  * - attributes, `<br class="x">`; a tag split over lines, `<br\n>`;
  * - an unclosed tag that could be real JSX, `a <b`: stays an error;
- * - `<` + space, `a < b`: MDX already parses it as text.
+ * - `<` + space, `a < b`: MDX already parses it as text;
+ * - `{#id}` at the start of a line, where MDX reads a flow expression, and
+ *   `{#a b}`, `{#}`: stay errors.
  *
- * Code (fenced and inline), expressions `{…}`, ESM and blockquote markers are
+ * Code (fenced and inline), other expressions `{…}`, ESM and blockquote markers are
  * other constructs, so this extension never runs inside them.
  *
  * How it hooks in: micromark tries constructs of later extensions first, and
@@ -83,6 +97,9 @@
 
 const LESS_THAN = 60; // <
 const LEFT_BRACE = 123; // {
+const RIGHT_BRACE = 125; // }
+const NUMBER_SIGN = 35; // #
+const EXCLAMATION_MARK = 33; // !
 const GREATER_THAN = 62; // >
 const EQUALS = 61; // =
 const DASH = 45; // -
@@ -112,6 +129,16 @@ const isSpace = (code) => code === -2 || code === -1 || code === 32;
  * @returns {boolean}
  */
 const isLineEndingOrEof = (code) => code === null || code < -2;
+
+/**
+ * A character of a heading id: anything but spaces, line endings, the end of
+ * the file, control characters and braces.
+ *
+ * @param {Code} code
+ * @returns {boolean}
+ */
+const isIdCharacter = (code) =>
+  code !== null && code > 32 && code !== LEFT_BRACE && code !== RIGHT_BRACE;
 
 /**
  * mdx-jsx's own flow construct, disabled by name in the extension below and
@@ -204,6 +231,77 @@ const literalText = {
         return run;
       }
 
+      effects.exit("mdxTolerantLiteral");
+      return ok(code);
+    }
+  },
+};
+
+/**
+ * Group 3, in text: a heading id, `{#id}`, the braces included.
+ *
+ * @type {Construct}
+ */
+const headingId = {
+  name: "mdxTolerantHeadingId",
+  tokenize(effects, ok, nok) {
+    // without the MDX extension (plain markdown) `{` is text already
+    if (!findFlow(this, LEFT_BRACE, EXPRESSION_FLOW)) return nok;
+
+    return start;
+
+    /**
+     * At `{`.
+     *
+     * @type {State}
+     */
+    function start(code) {
+      effects.enter("mdxTolerantLiteral");
+      effects.consume(code);
+      return numberSign;
+    }
+
+    /**
+     * After `{`, at `#`.
+     *
+     * @type {State}
+     */
+    function numberSign(code) {
+      if (code !== NUMBER_SIGN) return nok(code);
+      effects.consume(code);
+      return first;
+    }
+
+    /**
+     * After `{#`, at the first character of the id. Not `!`, since `#!` is a
+     * hashbang comment for acorn, and an expression may follow on the next line.
+     *
+     * @type {State}
+     */
+    function first(code) {
+      if (code === EXCLAMATION_MARK || !isIdCharacter(code)) return nok(code);
+      effects.consume(code);
+      return rest;
+    }
+
+    /**
+     * In the id, up to `}`.
+     *
+     * @type {State}
+     */
+    function rest(code) {
+      if (code === RIGHT_BRACE) {
+        effects.consume(code);
+        return done;
+      }
+
+      if (!isIdCharacter(code)) return nok(code);
+      effects.consume(code);
+      return rest;
+    }
+
+    /** @type {State} */
+    function done(code) {
       effects.exit("mdxTolerantLiteral");
       return ok(code);
     }
@@ -436,7 +534,8 @@ const jsxFlow = {
 
 /**
  * Create an extension for `micromark` to tolerate, in MDX, the `<` sequences
- * that can never be JSX and the unclosed lowercase `<br>` and `<hr>`.
+ * that can never be JSX, the unclosed lowercase `<br>` and `<hr>`, and the
+ * heading id `{#id}`.
  *
  * Use it after the MDX extension (`micromark-extension-mdxjs` or
  * `micromark-extension-mdx-jsx`).
@@ -448,6 +547,6 @@ export function mdxTolerant() {
   return {
     disable: { null: [JSX_FLOW] },
     flow: { [LESS_THAN]: [voidFlow, jsxFlow] },
-    text: { [LESS_THAN]: [voidText, literalText] },
+    text: { [LESS_THAN]: [voidText, literalText], [LEFT_BRACE]: [headingId] },
   };
 }

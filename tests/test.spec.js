@@ -258,6 +258,73 @@ test("unclosed lowercase `<br>` and `<hr>`", async function (t) {
   });
 });
 
+test("heading id, `{#id}`, kept as text", async function (t) {
+  await t.test("should tokenize it in a heading", function () {
+    for (const value of [
+      "## Usage {#custom}",
+      "## Usage {#custom} ##",
+      "## {#custom}",
+      "Usage {#custom}\n---",
+    ]) {
+      assert.deepEqual(tokens(value), [["mdxTolerantLiteral", "{#custom}"]], value);
+    }
+
+    assert.deepEqual(tokens("## Usage {#a-b_c.1:é}"), [["mdxTolerantLiteral", "{#a-b_c.1:é}"]]);
+  });
+
+  await t.test("should tokenize it in a paragraph and in JSX children", function () {
+    assert.deepEqual(tokens("a {#x} b"), [
+      ["paragraph", "a {#x} b"],
+      ["mdxTolerantLiteral", "{#x}"],
+    ]);
+    assert.deepEqual(tokens("a <b>{#x}</b>"), [
+      ["paragraph", "a <b>{#x}</b>"],
+      ["mdxJsxTextTag", "<b>"],
+      ["mdxTolerantLiteral", "{#x}"],
+      ["mdxJsxTextTag", "</b>"],
+    ]);
+  });
+
+  await t.test("should keep the expressions", function () {
+    assert.deepEqual(tokens("## {1 + 1} {#x}"), [
+      ["mdxTextExpression", "{1 + 1}"],
+      ["mdxTolerantLiteral", "{#x}"],
+    ]);
+    assert.deepEqual(tokens("## a {/* #x */}"), [["mdxTextExpression", "{/* #x */}"]]);
+    assert.deepEqual(tokens('## a {"{#x}"}'), [["mdxTextExpression", '{"{#x}"}']]);
+  });
+
+  await t.test("should leave a hashbang comment to MDX", function () {
+    const value = "a {#!x}\n1} b";
+    assert.deepEqual(tokens(value), tokens(value, [mdxjs()]));
+    assert.deepEqual(tokens(value)[1], ["mdxTextExpression", "{#!x}\n1}"]);
+  });
+
+  await t.test("should not run in code", function () {
+    assert.deepEqual(tokens("`{#x}`"), [["paragraph", "`{#x}`"]]);
+    assert.deepEqual(tokens("```js\n{#x}\n```"), []);
+  });
+
+  await t.test("should leave anything else to MDX, as an error", function () {
+    for (const value of [
+      "## a {#}",
+      "## a {#x y}",
+      "## a {#x{y}",
+      "## a {#x",
+      "## a {#!x}",
+      "{#x}",
+      "{#x} text",
+      "a <Comp b={#x} />",
+    ]) {
+      assert.throws(() => tokens(value), /Could not parse expression|Unexpected/, value);
+    }
+  });
+
+  await t.test("should be needed, MDX crashes on it", function () {
+    assert.throws(() => tokens("## Usage {#custom}", [mdxjs()]), /Could not parse expression/);
+  });
+});
+
 test("what is left to MDX", async function (t) {
   await t.test("should keep real JSX", function () {
     assert.deepEqual(tokens("<Comp>x</Comp>"), [
@@ -335,6 +402,8 @@ test("without MDX", async function (t) {
       "<hr  >",
       "line<br>next",
       "<x>",
+      "## Usage {#custom}",
+      "a {#x} b",
     ]) {
       assert.deepEqual(tokens(value, [mdxTolerant()]), tokens(value, []), value);
     }

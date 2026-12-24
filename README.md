@@ -16,11 +16,11 @@ A warm thanks 🙌 to [@ErfanEbrahimnia](https://github.com/ErfanEbrahimnia), [@
 [![typescript][badge-typescript]][url-typescript]
 [![license][badge-license]][url-license]
 
-**`micromark-extension-mdx-tolerant`** is a [micromark][micromark] extension to parse, in [MDX][mdx], the `<` sequences that can never be JSX as text and the unclosed `<br>` and `<hr>` as JSX elements, instead of throwing an error.
+**`micromark-extension-mdx-tolerant`** is a [micromark][micromark] extension to parse, in [MDX][mdx], the `<` sequences that can never be JSX and the heading id `{#id}` as text, and the unclosed `<br>` and `<hr>` as JSX elements, instead of throwing an error.
 
 ## When should I use this?
 
-In MDX, every `<` starts JSX. So `a << b`, `a <= b`, `a<-b` or `I <3 you` throw an error, and an unclosed `<br>` or `<hr>`, which is fine in markdown, is an open tag without its closing tag.
+In MDX, every `<` starts JSX. So `a << b`, `a <= b`, `a<-b` or `I <3 you` throw an error, and an unclosed `<br>` or `<hr>`, which is fine in markdown, is an open tag without its closing tag. Every `{` starts an expression, so the heading id in `## Usage {#custom}` throws an error too.
 
 You may need to use **`micromark-extension-mdx-tolerant`** when the MDX content is written by people who write markdown, not JSX, and you want these to work as they do in markdown.
 
@@ -93,7 +93,7 @@ This package exports the identifier [**`mdxTolerant`**][api-mdxTolerant]. There 
 
 **`mdxTolerant()`**
 
-Creates an extension for `micromark` to tolerate, in MDX, the `<` sequences that can never be JSX and the unclosed lowercase `<br>` and `<hr>`.
+Creates an extension for `micromark` to tolerate, in MDX, the `<` sequences that can never be JSX, the unclosed lowercase `<br>` and `<hr>`, and the heading id `{#id}`.
 
 Use it **after** the MDX extension ([`micromark-extension-mdxjs`][micromark-extension-mdxjs] or [`micromark-extension-mdx-jsx`][micromark-extension-mdx-jsx]), as `@mdx-js/mdx` does with the remark plugins after `remark-mdx`.
 
@@ -103,7 +103,7 @@ Extension for `micromark` that can be passed in `extensions` ([`Extension`][micr
 
 ## Syntax
 
-The extension handles exactly two groups of input, and nothing else.
+The extension handles exactly three groups of input, and nothing else.
 
 **1. Literal `<` sequences**, kept as text:
 
@@ -138,6 +138,15 @@ One case is left to MDX: a line that has only JSX tags on it, like `<Comp /> <br
 | `<b>bold</b> <br>` | a paragraph, fine (`bold` is text) |
 | `<Comp />` and `<br>` on the next line | fine |
 
+**3. A heading id**, `{#id}`, kept as text:
+
+| Input | Result |
+| --- | --- |
+| `## Usage {#custom}` | a heading with the text `Usage {#custom}` |
+| `text {#custom}` | a paragraph with the text `text {#custom}` |
+
+A `#` can not start an expression in JavaScript, so `{#id}` is always an error in MDX. The id has no spaces and no braces, and does not start with `!`. Making it the id of the heading is not done here, it is a matter of plugins like [`remark-custom-header-id`][remark-custom-header-id].
+
 ### Left to MDX
 
 These are left to MDX on purpose, it either handles them or reports a clear error:
@@ -147,16 +156,17 @@ These are left to MDX on purpose, it either handles them or reports a clear erro
 *   a void tag with its closing tag right after it, `<br></br>`, `<hr> </hr>`: valid JSX;
 *   attributes, `<br class="x">`, and a tag split over lines, `<br\n>`;
 *   an unclosed tag that could be real JSX, `a <b`: stays an error;
-*   `<` + space, `a < b`: MDX already parses it as text.
+*   `<` + space, `a < b`: MDX already parses it as text;
+*   `{#id}` at the start of a line, where MDX reads a block expression, and `{#a b}` or `{#}`: stay errors.
 
-Code (fenced and inline), expressions `{…}`, ESM and blockquote markers are other constructs, so the extension never runs inside them.
+Code (fenced and inline), other expressions `{…}`, ESM and blockquote markers are other constructs, so the extension never runs inside them.
 
 ## Tokens
 
 The extension creates these tokens, registered in the `TokenTypeMap` of `micromark-util-types`:
 
 *   `mdxTolerantLiteral`
-    — the `<` run of a literal sequence, `<<`, or `<` of `<=`, `<-` and `<` + digit
+    — the `<` run of a literal sequence, `<<`, or `<` of `<=`, `<-` and `<` + digit; or a heading id, `{#id}`, with its braces
 *   `mdxTolerantVoidText`
     — a `<br>` or `<hr>` in a paragraph
 *   `mdxTolerantVoidFlow`
@@ -166,9 +176,9 @@ The extension creates these tokens, registered in the `TokenTypeMap` of `microma
 
 ## Notes
 
-The extension changes how micromark reads `<` at the start of a line in MDX: the flow construct of `micromark-extension-mdx-jsx` (`mdxJsxFlowTag`) is disabled by name and wrapped. The wrapper declines for the two groups above, and runs the original construct otherwise, unchanged. A line that starts with `<br>` or `<hr>` is read by the extension itself, in the same way as the original construct reads a line: tags, spaces and expressions up to the end of the line, and real JSX in it is given to the original construct.
+The extension changes how micromark reads `<` at the start of a line in MDX: the flow construct of `micromark-extension-mdx-jsx` (`mdxJsxFlowTag`) is disabled by name and wrapped. The wrapper declines for the first two groups above, and runs the original construct otherwise, unchanged. A line that starts with `<br>` or `<hr>` is read by the extension itself, in the same way as the original construct reads a line: tags, spaces and expressions up to the end of the line, and real JSX in it is given to the original construct.
 
-Without the MDX extension, in plain markdown, the extension does nothing: markdown parses `<` as usual, and `<br>` and `<hr>` stay HTML.
+Without the MDX extension, in plain markdown, the extension does nothing: markdown parses `<` as usual, `<br>` and `<hr>` stay HTML, and `{#id}` is text already.
 
 The typography, like `«` for `<<` or `≤` for `<=`, is not done here. It is a matter of plugins working on text nodes.
 
@@ -213,7 +223,7 @@ Thank you for supporting open source! 🙌
 - [`remark-underline-u`](https://www.npmjs.com/package/remark-underline-u)
   – Remark plugin to add `u` element in markdown
 - [`remark-mdx-tolerant`](https://www.npmjs.com/package/remark-mdx-tolerant)
-  – Remark plugin to tolerate the `<` sequences that can never be JSX (`<<`, `<=`, `<-`, `<3`) and the unclosed `<br>` and `<hr>` in MDX, instead of throwing an error
+  – Remark plugin to tolerate the `<` sequences that can never be JSX (`<<`, `<=`, `<-`, `<3`), the heading id `{#id}` that can never be an expression, and the unclosed `<br>` and `<hr>` in MDX, instead of throwing an error
 - [`remark-guillemets`](https://www.npmjs.com/package/remark-guillemets)
   – Remark plugin to turn paired `<<` `>>` into guillemets `«` `»` with a customizable inner space, the same way in markdown and MDX
 
@@ -256,7 +266,7 @@ I also build low-level utilities and plugins for the Unified ecosystem that can 
 - [`mdast-util-compose`](https://www.npmjs.com/package/mdast-util-compose)
   – Mdast utility to compose multiple independent trees into a single mutable tree without mutating the original trees.
 - [`micromark-extension-mdx-tolerant`](https://www.npmjs.com/package/micromark-extension-mdx-tolerant)
-  – Micromark extension to parse the `<` sequences that can never be JSX (`<<`, `<=`, `<-`, `<3`) as text and the unclosed `<br>` and `<hr>` as JSX elements in MDX.
+  – Micromark extension to parse the `<` sequences that can never be JSX (`<<`, `<=`, `<-`, `<3`) and the heading id `{#id}` that can never be an expression as text, and the unclosed `<br>` and `<hr>` as JSX elements in MDX.
 - [`mdast-util-mdx-tolerant`](https://www.npmjs.com/package/mdast-util-mdx-tolerant)
   – Mdast utility to turn the tolerated MDX tokens into text and JSX element nodes, for `micromark-extension-mdx-tolerant`.
 
@@ -276,6 +286,7 @@ I also build low-level utilities and plugins for the Unified ecosystem that can 
 [mdx]: https://mdxjs.com
 [mdast-util-mdx-tolerant]: https://www.npmjs.com/package/mdast-util-mdx-tolerant
 [remark-mdx-tolerant]: https://www.npmjs.com/package/remark-mdx-tolerant
+[remark-custom-header-id]: https://www.npmjs.com/package/remark-custom-header-id
 [api-mdxTolerant]: #mdxtolerant
 
 [badge-npm-version]: https://img.shields.io/npm/v/micromark-extension-mdx-tolerant

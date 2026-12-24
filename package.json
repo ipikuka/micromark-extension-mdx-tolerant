@@ -1,7 +1,7 @@
 {
   "name": "micromark-extension-mdx-tolerant",
   "version": "1.0.3",
-  "description": "micromark extension to parse the less-than sequences that can never be JSX as text and the unclosed br and hr as JSX elements in MDX",
+  "description": "micromark extension to parse the less-than sequences that can never be JSX and the heading id {#id} as text, and the unclosed br and hr as JSX elements in MDX",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
