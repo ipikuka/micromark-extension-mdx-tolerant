@@ -10,6 +10,14 @@
  */
 
 /**
+ * @typedef Options
+ *   Configuration.
+ * @property {boolean | undefined} [tolerateCustomIdInBraces=false]
+ *   Whether to keep a custom id, `{#id}`, as text instead of throwing an error
+ *   (default: `false`).
+ */
+
+/**
  * micromark-extension-mdx-tolerant
  * ================================
  *
@@ -54,7 +62,8 @@
  *    as an open tag. With any text on the line, `<Comp /> <br> text` or
  *    `<b>bold</b> <br>`, it is a paragraph and the text constructs handle it.
  *
- * 3. A heading id, `{#id}`, kept as plain text:
+ * 3. A custom id, `{#id}`, kept as plain text, only with the option
+ *    `tolerateCustomIdInBraces`:
  *
  *    | Input              | Example           | Result                 |
  *    | ------------------ | ----------------- | ---------------------- |
@@ -79,7 +88,7 @@
  * - an unclosed tag that could be real JSX, `a <b`: stays an error;
  * - `<` + space, `a < b`: MDX already parses it as text;
  * - `{#id}` at the start of a line, where MDX reads a flow expression, and
- *   `{#a b}`, `{#}`: stay errors.
+ *   `{#a b}`, `{#}`: stay errors, as any `{#id}` without the option.
  *
  * Code (fenced and inline), other expressions `{…}`, ESM and blockquote markers are
  * other constructs, so this extension never runs inside them.
@@ -131,7 +140,7 @@ const isSpace = (code) => code === -2 || code === -1 || code === 32;
 const isLineEndingOrEof = (code) => code === null || code < -2;
 
 /**
- * A character of a heading id: anything but spaces, line endings, the end of
+ * A character of a custom id: anything but spaces, line endings, the end of
  * the file, control characters and braces.
  *
  * @param {Code} code
@@ -238,12 +247,12 @@ const literalText = {
 };
 
 /**
- * Group 3, in text: a heading id, `{#id}`, the braces included.
+ * Group 3, in text: a custom id, `{#id}`, the braces included.
  *
  * @type {Construct}
  */
-const headingId = {
-  name: "mdxTolerantHeadingId",
+const customId = {
+  name: "mdxTolerantCustomId",
   tokenize(effects, ok, nok) {
     // without the MDX extension (plain markdown) `{` is text already
     if (!findFlow(this, LEFT_BRACE, EXPRESSION_FLOW)) return nok;
@@ -534,19 +543,24 @@ const jsxFlow = {
 
 /**
  * Create an extension for `micromark` to tolerate, in MDX, the `<` sequences
- * that can never be JSX, the unclosed lowercase `<br>` and `<hr>`, and the
- * heading id `{#id}`.
+ * that can never be JSX, the unclosed lowercase `<br>` and `<hr>`, and
+ * optionally the custom id `{#id}`.
  *
  * Use it after the MDX extension (`micromark-extension-mdxjs` or
  * `micromark-extension-mdx-jsx`).
  *
+ * @param {Options} [options]
+ *   Configuration (optional).
  * @returns {Extension}
  *   Extension for `micromark` that can be passed in `extensions`.
  */
-export function mdxTolerant() {
+export function mdxTolerant(options) {
   return {
     disable: { null: [JSX_FLOW] },
     flow: { [LESS_THAN]: [voidFlow, jsxFlow] },
-    text: { [LESS_THAN]: [voidText, literalText], [LEFT_BRACE]: [headingId] },
+    text: {
+      [LESS_THAN]: [voidText, literalText],
+      ...(options?.tolerateCustomIdInBraces && { [LEFT_BRACE]: [customId] }),
+    },
   };
 }

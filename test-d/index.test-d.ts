@@ -1,10 +1,15 @@
 import { expectType, expectError, expectAssignable, expectNotAssignable } from "tsd";
 import type { Extension, TokenType } from "micromark-util-types";
 import { mdxTolerant } from "../src/index.js";
-import type { MdxTolerantTokenType } from "../src/index.js";
+import type { MdxTolerantTokenType, Options } from "../src/index.js";
 
 expectType<Extension>(mdxTolerant());
-expectError(mdxTolerant({}));
+expectType<Extension>(mdxTolerant({}));
+expectType<Extension>(mdxTolerant({ tolerateCustomIdInBraces: true }));
+expectError(mdxTolerant({ tolerateCustomIdInBraces: "yes" }));
+expectError(mdxTolerant({ unknown: true }));
+
+expectType<boolean | undefined>({} as Options["tolerateCustomIdInBraces"]);
 
 expectType<"mdxTolerantLiteral" | "mdxTolerantVoidText" | "mdxTolerantVoidFlow">(
   {} as MdxTolerantTokenType,

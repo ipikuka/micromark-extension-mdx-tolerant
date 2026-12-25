@@ -258,7 +258,11 @@ test("unclosed lowercase `<br>` and `<hr>`", async function (t) {
   });
 });
 
-test("heading id, `{#id}`, kept as text", async function (t) {
+test("custom id, `{#id}`, kept as text with `tolerateCustomIdInBraces`", async function (t) {
+  /** @param {string} value */
+  const idTokens = (value) =>
+    tokens(value, [mdxjs(), mdxTolerant({ tolerateCustomIdInBraces: true })]);
+
   await t.test("should tokenize it in a heading", function () {
     for (const value of [
       "## Usage {#custom}",
@@ -266,18 +270,20 @@ test("heading id, `{#id}`, kept as text", async function (t) {
       "## {#custom}",
       "Usage {#custom}\n---",
     ]) {
-      assert.deepEqual(tokens(value), [["mdxTolerantLiteral", "{#custom}"]], value);
+      assert.deepEqual(idTokens(value), [["mdxTolerantLiteral", "{#custom}"]], value);
     }
 
-    assert.deepEqual(tokens("## Usage {#a-b_c.1:é}"), [["mdxTolerantLiteral", "{#a-b_c.1:é}"]]);
+    assert.deepEqual(idTokens("## Usage {#a-b_c.1:é}"), [
+      ["mdxTolerantLiteral", "{#a-b_c.1:é}"],
+    ]);
   });
 
   await t.test("should tokenize it in a paragraph and in JSX children", function () {
-    assert.deepEqual(tokens("a {#x} b"), [
+    assert.deepEqual(idTokens("a {#x} b"), [
       ["paragraph", "a {#x} b"],
       ["mdxTolerantLiteral", "{#x}"],
     ]);
-    assert.deepEqual(tokens("a <b>{#x}</b>"), [
+    assert.deepEqual(idTokens("a <b>{#x}</b>"), [
       ["paragraph", "a <b>{#x}</b>"],
       ["mdxJsxTextTag", "<b>"],
       ["mdxTolerantLiteral", "{#x}"],
@@ -286,23 +292,23 @@ test("heading id, `{#id}`, kept as text", async function (t) {
   });
 
   await t.test("should keep the expressions", function () {
-    assert.deepEqual(tokens("## {1 + 1} {#x}"), [
+    assert.deepEqual(idTokens("## {1 + 1} {#x}"), [
       ["mdxTextExpression", "{1 + 1}"],
       ["mdxTolerantLiteral", "{#x}"],
     ]);
-    assert.deepEqual(tokens("## a {/* #x */}"), [["mdxTextExpression", "{/* #x */}"]]);
-    assert.deepEqual(tokens('## a {"{#x}"}'), [["mdxTextExpression", '{"{#x}"}']]);
+    assert.deepEqual(idTokens("## a {/* #x */}"), [["mdxTextExpression", "{/* #x */}"]]);
+    assert.deepEqual(idTokens('## a {"{#x}"}'), [["mdxTextExpression", '{"{#x}"}']]);
   });
 
   await t.test("should leave a hashbang comment to MDX", function () {
     const value = "a {#!x}\n1} b";
-    assert.deepEqual(tokens(value), tokens(value, [mdxjs()]));
-    assert.deepEqual(tokens(value)[1], ["mdxTextExpression", "{#!x}\n1}"]);
+    assert.deepEqual(idTokens(value), tokens(value, [mdxjs()]));
+    assert.deepEqual(idTokens(value)[1], ["mdxTextExpression", "{#!x}\n1}"]);
   });
 
   await t.test("should not run in code", function () {
-    assert.deepEqual(tokens("`{#x}`"), [["paragraph", "`{#x}`"]]);
-    assert.deepEqual(tokens("```js\n{#x}\n```"), []);
+    assert.deepEqual(idTokens("`{#x}`"), [["paragraph", "`{#x}`"]]);
+    assert.deepEqual(idTokens("```js\n{#x}\n```"), []);
   });
 
   await t.test("should leave anything else to MDX, as an error", function () {
@@ -316,7 +322,22 @@ test("heading id, `{#id}`, kept as text", async function (t) {
       "{#x} text",
       "a <Comp b={#x} />",
     ]) {
-      assert.throws(() => tokens(value), /Could not parse expression|Unexpected/, value);
+      assert.throws(() => idTokens(value), /Could not parse expression|Unexpected/, value);
+    }
+  });
+
+  await t.test("should be off by default, as an error of MDX", function () {
+    for (const options of [undefined, {}, { tolerateCustomIdInBraces: false }]) {
+      for (const value of ["## Usage {#custom}", "a {#x} b"]) {
+        assert.throws(
+          () => tokens(value, [mdxjs(), mdxTolerant(options)]),
+          /Could not parse expression/,
+          value,
+        );
+      }
+
+      // the others are not optional
+      assert.deepEqual(tokens("a << b", [mdxjs(), mdxTolerant(options)]), tokens("a << b"));
     }
   });
 
@@ -406,6 +427,11 @@ test("without MDX", async function (t) {
       "a {#x} b",
     ]) {
       assert.deepEqual(tokens(value, [mdxTolerant()]), tokens(value, []), value);
+      assert.deepEqual(
+        tokens(value, [mdxTolerant({ tolerateCustomIdInBraces: true })]),
+        tokens(value, []),
+        value,
+      );
     }
   });
 
